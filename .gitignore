@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+*.sqlite*
+.env
+.env.*
+!.env.example
+.DS_Store
+**/.DS_Store
+*.pem
+*.key
+*.p12
+*.mobileprovision
+*.jks
+*.keystore

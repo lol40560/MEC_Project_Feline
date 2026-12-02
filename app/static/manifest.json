@@ -1,0 +1,17 @@
+{
+  "name": "FelineGuard AI — Feline Health",
+  "short_name": "FelineGuard",
+  "description": "Smart litter & hydration behavioral telemetry dashboard for early FLUTD and CKD detection.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
