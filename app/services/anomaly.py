@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Alert, TelemetryEvent
+from app.schemas import classify_waste_type
 
 AnomalyCheck = Literal["normal", "warning", "critical"]
 CatStatus = Literal["NORMAL", "WARNING", "CRITICAL"]
@@ -134,6 +135,8 @@ def compute_baseline_7d(
         return {
             "active_days": 0,
             "mean_daily_visits": 0.0,
+            "mean_daily_pee": 0.0,
+            "mean_daily_poop": 0.0,
             "std_daily_visits": 0.0,
             "avg_duration_sec": None,
             "mean_daily_output_g": 0.0,
@@ -185,6 +188,18 @@ def compute_baseline_7d(
     avg_duration = round(sum(durations) / len(durations), 2) if durations else None
 
     span_days = max(1, len(eval_slices))
+    pee_total = 0
+    poop_total = 0
+    for ev in litter_events:
+        wt = ev.waste_type or classify_waste_type(ev.delta_weight_g, ev.ammonia_voc_index)
+        if wt == "pee":
+            pee_total += 1
+        elif wt == "poop":
+            poop_total += 1
+        elif wt == "both":
+            pee_total += 1
+            poop_total += 1
+
     total_output = sum(
         ev.delta_weight_g for ev in litter_events if ev.delta_weight_g is not None
     )
@@ -195,6 +210,8 @@ def compute_baseline_7d(
     return {
         "active_days": all_active_days,
         "mean_daily_visits": round(mean_visits, 2),
+        "mean_daily_pee": round(pee_total / span_days, 2),
+        "mean_daily_poop": round(poop_total / span_days, 2),
         "std_daily_visits": round(std_visits, 2),
         "avg_duration_sec": avg_duration,
         "mean_daily_output_g": round(total_output / span_days, 2),

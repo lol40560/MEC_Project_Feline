@@ -335,14 +335,15 @@ class HomeScreen extends StatelessWidget {
         ? summary.dailySeries.sublist(summary.dailySeries.length - 7)
         : summary.dailySeries;
 
-    final visitSpark =
-        tailSeries.map((d) => d.visitCount.toDouble()).toList();
+    final peeSpark =
+        tailSeries.map((d) => d.peeCount.toDouble()).toList();
+    final poopSpark =
+        tailSeries.map((d) => d.poopCount.toDouble()).toList();
     final durationSpark = tailSeries
         .map((d) => d.avgDurationSec)
         .whereType<double>()
         .toList();
     final outputSpark = tailSeries.map((d) => d.totalOutputG).toList();
-    final waterSpark = tailSeries.map((d) => d.totalWaterMl).toList();
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -352,6 +353,49 @@ class HomeScreen extends StatelessWidget {
           summary: summary,
           avatar: controller.avatarForCat(summary.cat.id),
         ),
+        if (controller.unassignedEvents.isNotEmpty &&
+            controller.cats.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          ...controller.unassignedEvents.take(2).map(
+                (event) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _UnassignedVisitCard(
+                    event: event,
+                    cats: controller.cats,
+                    avatarForCat: controller.avatarForCat,
+                    isAssigning: controller.assigningEventId == event.eventId,
+                    onAssignCat: (cat) async {
+                      AppHaptics.selection();
+                      try {
+                        await controller.assignUnassignedEvent(
+                          event.eventId,
+                          cat.id,
+                        );
+                        AppHaptics.success();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                l10n.assignedVisitSnackbar(cat.name),
+                              ),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        AppHaptics.error();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(l10n.assignErrorSnackbar('$e')),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ),
+              ),
+        ],
         if (summary.activeAlerts.isNotEmpty) ...[
           const SizedBox(height: 14),
           ...summary.activeAlerts.map(
@@ -381,41 +425,41 @@ class HomeScreen extends StatelessWidget {
             children: [
               Expanded(
                 child: _MetricTile(
-                  label: l10n.dailyVisits,
-                  icon: Icons.pets_rounded,
-                  iconBg: AppColors.sageSoft,
-                  iconColor: AppColors.sageDark,
-                  accentColor: AppColors.sage,
-                  valueText: recent.visits != null
-                      ? recent.visits!.toStringAsFixed(1)
+                  label: l10n.peePerDay,
+                  icon: Icons.water_drop_rounded,
+                  iconBg: AppColors.waterTealSoft,
+                  iconColor: AppColors.waterTealDark,
+                  accentColor: AppColors.waterTeal,
+                  valueText: recent.pee != null
+                      ? recent.pee!.toStringAsFixed(1)
                       : '—',
                   unit: l10n.perDay,
                   baselineText: l10n.vsAvg(
-                    '${base.meanDailyVisits.toStringAsFixed(1)}${l10n.perDay}',
+                    '${base.meanDailyPee.toStringAsFixed(1)}${l10n.perDay}',
                   ),
-                  recentValue: recent.visits,
-                  baselineValue: base.meanDailyVisits,
-                  sparkValues: visitSpark,
+                  recentValue: recent.pee,
+                  baselineValue: base.meanDailyPee,
+                  sparkValues: peeSpark,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _MetricTile(
-                  label: l10n.avgDuration,
-                  icon: Icons.hourglass_bottom_rounded,
-                  iconBg: AppColors.apricotSoft,
-                  iconColor: AppColors.apricotDark,
-                  accentColor: AppColors.apricot,
-                  valueText: recent.durationSec != null
-                      ? recent.durationSec!.round().toString()
+                  label: l10n.poopPerDay,
+                  icon: Icons.pets_rounded,
+                  iconBg: AppColors.amberSoft,
+                  iconColor: AppColors.amberDark,
+                  accentColor: AppColors.amber,
+                  valueText: recent.poop != null
+                      ? recent.poop!.toStringAsFixed(1)
                       : '—',
-                  unit: l10n.secUnit,
-                  baselineText: base.avgDurationSec != null
-                      ? l10n.vsAvg('${base.avgDurationSec!.round()}${l10n.secUnit}')
-                      : l10n.vsAvg('—'),
-                  recentValue: recent.durationSec,
-                  baselineValue: base.avgDurationSec,
-                  sparkValues: durationSpark,
+                  unit: l10n.perDay,
+                  baselineText: l10n.vsAvg(
+                    '${base.meanDailyPoop.toStringAsFixed(1)}${l10n.perDay}',
+                  ),
+                  recentValue: recent.poop,
+                  baselineValue: base.meanDailyPoop,
+                  sparkValues: poopSpark,
                 ),
               ),
             ],
@@ -428,39 +472,43 @@ class HomeScreen extends StatelessWidget {
             children: [
               Expanded(
                 child: _MetricTile(
-                  label: l10n.dailyOutput,
-                  icon: Icons.scale_rounded,
-                  iconBg: AppColors.amberSoft,
-                  iconColor: AppColors.amberDark,
-                  accentColor: AppColors.amber,
-                  valueText: recent.outputG != null
-                      ? recent.outputG!.round().toString()
+                  label: l10n.avgDuration,
+                  icon: Icons.hourglass_bottom_rounded,
+                  iconBg: AppColors.violetSoft,
+                  iconColor: AppColors.violetDark,
+                  accentColor: AppColors.violet,
+                  valueText: recent.durationSec != null
+                      ? recent.durationSec!.round().toString()
                       : '—',
-                  unit: l10n.gramUnit,
-                  baselineText:
-                      l10n.vsAvg('${base.meanDailyOutputG.round()}${l10n.gramUnit}'),
-                  recentValue: recent.outputG,
-                  baselineValue: base.meanDailyOutputG,
-                  sparkValues: outputSpark,
+                  unit: l10n.secUnit,
+                  baselineText: base.avgDurationSec != null
+                      ? l10n.vsAvg(
+                          '${base.avgDurationSec!.round()}${l10n.secUnit}',
+                        )
+                      : l10n.vsAvg('—'),
+                  recentValue: recent.durationSec,
+                  baselineValue: base.avgDurationSec,
+                  sparkValues: durationSpark,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _MetricTile(
-                  label: l10n.dailyWater,
-                  icon: Icons.water_drop_rounded,
-                  iconBg: AppColors.waterTealSoft,
-                  iconColor: AppColors.waterTealDark,
-                  accentColor: AppColors.waterTeal,
-                  valueText: recent.waterMl != null
-                      ? recent.waterMl!.round().toString()
+                  label: l10n.dailyOutput,
+                  icon: Icons.scale_rounded,
+                  iconBg: AppColors.sageSoft,
+                  iconColor: AppColors.sageDark,
+                  accentColor: AppColors.sage,
+                  valueText: recent.outputG != null
+                      ? recent.outputG!.round().toString()
                       : '—',
-                  unit: l10n.mlUnit,
-                  baselineText:
-                      l10n.vsAvg('${base.meanDailyWaterMl.round()}${l10n.mlUnit}'),
-                  recentValue: recent.waterMl,
-                  baselineValue: base.meanDailyWaterMl,
-                  sparkValues: waterSpark,
+                  unit: l10n.gramUnit,
+                  baselineText: l10n.vsAvg(
+                    '${base.meanDailyOutputG.round()}${l10n.gramUnit}',
+                  ),
+                  recentValue: recent.outputG,
+                  baselineValue: base.meanDailyOutputG,
+                  sparkValues: outputSpark,
                 ),
               ),
             ],
@@ -793,6 +841,7 @@ class _HabitatHeroStageState extends State<_HabitatHeroStage>
     final recentWater = summary.recent3d.waterMl;
     final baseWater = summary.baseline7d.meanDailyWaterMl;
     if (recentWater != null &&
+        recentWater > 0 &&
         baseWater > 0 &&
         ((recentWater - baseWater) / baseWater) <= -0.10) {
       return CatMood.curiousWater;
@@ -1972,6 +2021,144 @@ class _MetricTile extends StatelessWidget {
               fontWeight: FontWeight.w600,
               color: AppColors.textTertiary,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UnassignedVisitCard extends StatelessWidget {
+  const _UnassignedVisitCard({
+    required this.event,
+    required this.cats,
+    required this.avatarForCat,
+    required this.isAssigning,
+    required this.onAssignCat,
+  });
+
+  final TelemetryEvent event;
+  final List<CatItem> cats;
+  final CatAvatarConfig Function(String?) avatarForCat;
+  final bool isAssigning;
+  final ValueChanged<CatItem> onAssignCat;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final timeStr = DateFormat.jm().format(event.timestamp.toLocal());
+    final wasteStr = l10n.wasteTypeLabel(event.wasteType);
+    final outputPart = (event.deltaWeightG ?? 0) > 0
+        ? ' · ${event.deltaWeightG!.round()}${l10n.gramUnit}'
+        : '';
+    final confPct = event.identificationConfidence != null
+        ? ' · ${l10n.matchConfidence((event.identificationConfidence! * 100).round())}'
+        : '';
+
+    return ChunkyCard(
+      key: ValueKey('unassigned_visit_card_${event.eventId}'),
+      backgroundColor: AppColors.apricotSoft,
+      borderColor: AppColors.apricot.withValues(alpha: 0.4),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: const Icon(
+                  Icons.help_outline_rounded,
+                  size: 19,
+                  color: AppColors.apricotDark,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.whoUsedLitterBox,
+                      style: AppTheme.displayFont(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$timeStr · $wasteStr$outputPart$confPct',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isAssigning)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.apricotDark,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: cats.map((cat) {
+              return Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                child: InkWell(
+                  key: ValueKey('assign_cat_chip_${cat.id}'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: isAssigning ? null : () => onAssignCat(cat),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: AppColors.apricot.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CatMascot(
+                          status: cat.currentStatus,
+                          avatar: avatarForCat(cat.id),
+                          variant: CatMascotVariant.portrait,
+                          size: 22,
+                          showStatusBadge: false,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          cat.name,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ],
       ),

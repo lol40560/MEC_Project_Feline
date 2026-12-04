@@ -1,6 +1,6 @@
-# FelineGuard / Mochi — ESP32 Smart Litter Box Hardware Spec
+# FelineGuard / Mochi — L-Shape Smart Litter Base Hardware Spec (Phase 1)
 
-This hardware handoff pack defines the low-cost (~NT\$475) ESP32 sensor module that attaches beneath/beside a standard litter box and streams real-time visit, weight, and box freshness telemetry to the FastAPI backend (`POST /api/v1/telemetry/events`).
+This hardware handoff pack defines the Phase 1 **L-Shape Smart Litter Base** sensor module (HX711 load cells + SGP40 VOC + VL53L0X + optional ESP32-S3-CAM overhead lens; water fountain pad deferred to Phase 2) that sits under a standard litter box and streams real-time visit, waste classification, weight, and box freshness telemetry to `POST /api/v1/telemetry/events`.
 
 ---
 
@@ -54,6 +54,9 @@ This hardware handoff pack defines the low-cost (~NT\$475) ESP32 sensor module t
   "event_id": "litter-box-001a-20261202T123005Z-0001",
   "timestamp": "2026-12-02T12:30:05Z",
   "event_type": "litter_visit",
+  "waste_type": "pee",
+  "identification_method": "weight",
+  "identification_confidence": 0.95,
   "metrics": {
     "duration_sec": 46,
     "delta_weight_g": 41.5,
@@ -95,7 +98,10 @@ This hardware handoff pack defines the low-cost (~NT\$475) ESP32 sensor module t
 ### Field Rules (`TelemetryEventIn`)
 - `schema_version`: Must equal `"1.0"`.
 - `device_id` & `household_id`: Must match the authenticated `Device` record bound to the Bearer API key.
-- `cat_id`: Optional (`null` or valid `cat.id` belonging to `household_id`).
+- `cat_id`: Optional (`null` or valid `cat.id` belonging to `household_id`). Set `cat_id: null` and `identification_method: "unassigned"` when weight/vision confidence is ambiguous so the mobile app prompts 1-tap owner confirmation (`POST /api/v1/events/{event_id}/assign-cat`).
+- `waste_type`: Optional `"pee" | "poop" | "both" | "none"`. If omitted on `litter_visit`, the backend auto-classifies using `delta_weight_g` + `ammonia_voc_index` (`< 5g` → `"none"`, `VOC >= 200 & >= 55g` → `"both"`, `VOC >= 200` → `"poop"`, else `"pee"`).
+- `identification_method`: Optional `"weight" | "vision" | "manual" | "unassigned"`.
+- `identification_confidence`: Optional float `0.0..1.0`.
 - `event_id`: Globally unique string (`1..128` chars). Re-sending the same `event_id` safely returns `200 OK` (`{"status": "duplicate_ignored"}`) so network retries never create duplicate visits.
 - `timestamp`: **Required ISO-8601 with timezone offset** (e.g., `...Z` synced via NTP). Naive timestamps without a timezone are rejected with `400`.
 - `metrics`:

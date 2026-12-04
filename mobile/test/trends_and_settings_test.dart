@@ -305,6 +305,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Live Pitch Demo Mode'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('simulate_ambiguous_visit_btn')),
+      findsOneWidget,
+    );
+    expect(find.text('Simulate 2-Cat Ambiguous Visit'), findsOneWidget);
     expect(find.text('Sensor Heartbeat Logs'), findsOneWidget);
     expect(find.text('litter-box-001a · online'), findsOneWidget);
     expect(find.text('Server Connection'), findsOneWidget);
@@ -419,5 +424,181 @@ void main() {
     expect(smartBoxZh, findsOneWidget);
     expect(controller.localeCode, 'zh_TW');
     expect(await ApiConfig.loadLocaleCode(), 'zh_TW');
+  });
+
+  testWidgets(
+      'TrendsScreen renders stacked Pee vs. Poop chart, Output-only chart without water, and waste-type + ID pills',
+      (WidgetTester tester) async {
+    final now = DateTime.now();
+    final todayBase = DateTime(now.year, now.month, now.day, 10, 0);
+    final phase1Series = List<Map<String, dynamic>>.generate(7, (i) {
+      final d = todayBase.subtract(Duration(days: 6 - i));
+      final mm = d.month.toString().padLeft(2, '0');
+      final dd = d.day.toString().padLeft(2, '0');
+      return {
+        'date': '${d.year}-$mm-$dd',
+        'visit_count': 3,
+        'pee_count': 2,
+        'poop_count': 1,
+        'avg_duration_sec': 46.0,
+        'total_output_g': 118.0 + i * 3,
+        'total_water_ml': 0.0,
+        'avg_cat_weight_g': 4350.0,
+      };
+    });
+
+    final phase1Events = [
+      {
+        'id': 11,
+        'event_id': 'evt-pee-1',
+        'device_id': 'litter-box-001a',
+        'household_id': 'hh-8842',
+        'cat_id': 'cat-mochi-01',
+        'timestamp': todayBase.toUtc().toIso8601String(),
+        'event_type': 'litter_visit',
+        'duration_sec': 42,
+        'delta_weight_g': 35.0,
+        'cat_weight_g': 4350.0,
+        'water_ml': null,
+        'waste_type': 'pee',
+        'identification_method': 'weight',
+        'identification_confidence': 0.94,
+      },
+      {
+        'id': 12,
+        'event_id': 'evt-poop-1',
+        'device_id': 'litter-box-001a',
+        'household_id': 'hh-8842',
+        'cat_id': 'cat-mochi-01',
+        'timestamp':
+            todayBase.add(const Duration(minutes: 20)).toUtc().toIso8601String(),
+        'event_type': 'litter_visit',
+        'duration_sec': 58,
+        'delta_weight_g': 44.0,
+        'cat_weight_g': 4350.0,
+        'water_ml': null,
+        'waste_type': 'poop',
+        'identification_method': 'vision',
+        'identification_confidence': 0.91,
+      },
+      {
+        'id': 13,
+        'event_id': 'evt-both-1',
+        'device_id': 'litter-box-001a',
+        'household_id': 'hh-8842',
+        'cat_id': 'cat-mochi-01',
+        'timestamp':
+            todayBase.add(const Duration(minutes: 40)).toUtc().toIso8601String(),
+        'event_type': 'litter_visit',
+        'duration_sec': 74,
+        'delta_weight_g': 68.0,
+        'cat_weight_g': 4350.0,
+        'water_ml': null,
+        'waste_type': 'both',
+        'identification_method': 'manual',
+        'identification_confidence': 1.0,
+      },
+      {
+        'id': 14,
+        'event_id': 'evt-none-1',
+        'device_id': 'litter-box-001a',
+        'household_id': 'hh-8842',
+        'cat_id': 'cat-mochi-01',
+        'timestamp':
+            todayBase.add(const Duration(minutes: 55)).toUtc().toIso8601String(),
+        'event_type': 'litter_visit',
+        'duration_sec': 19,
+        'delta_weight_g': 2.0,
+        'cat_weight_g': 4350.0,
+        'water_ml': null,
+        'waste_type': 'none',
+        'identification_method': 'weight',
+        'identification_confidence': 0.88,
+      },
+    ];
+
+    final mockHttp = MockClient((req) async {
+      if (req.url.path == '/api/v1/cats') {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'cat-mochi-01',
+              'household_id': 'hh-8842',
+              'name': 'Mochi',
+              'created_at': '2026-11-01T00:00:00Z',
+              'current_status': 'NORMAL',
+              'unacknowledged_alert_count': 0,
+            }
+          ]),
+          200,
+        );
+      }
+      if (req.url.path == '/api/v1/cats/cat-mochi-01/summary') {
+        final summary = _mock30DaySummary();
+        summary['daily_series'] = phase1Series;
+        (summary['baseline_7d'] as Map<String, dynamic>)['mean_daily_pee'] = 2.0;
+        (summary['baseline_7d'] as Map<String, dynamic>)['mean_daily_poop'] = 1.0;
+        (summary['baseline_7d'] as Map<String, dynamic>)['mean_daily_water_ml'] =
+            0.0;
+        return http.Response(jsonEncode(summary), 200);
+      }
+      if (req.url.path == '/api/v1/cats/cat-mochi-01/alerts') {
+        return http.Response(
+          jsonEncode({'cat_id': 'cat-mochi-01', 'count': 0, 'alerts': []}),
+          200,
+        );
+      }
+      if (req.url.path == '/api/v1/cats/cat-mochi-01/events') {
+        return http.Response(
+          jsonEncode({
+            'cat_id': 'cat-mochi-01',
+            'days': 30,
+            'count': phase1Events.length,
+            'events': phase1Events,
+          }),
+          200,
+        );
+      }
+      return http.Response('Not found', 404);
+    });
+
+    final controller = HealthController(
+      apiClient: ApiClient(
+        baseUrl: 'http://127.0.0.1:8000',
+        httpClient: mockHttp,
+      ),
+      persistPreferences: false,
+    );
+    await controller.initialize();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: TrendsScreen(controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pee vs. Poop Breakdown'), findsOneWidget);
+
+    final outputTitle = find.text('Daily Output (g)');
+    await tester.scrollUntilVisible(outputTitle, 200);
+    expect(outputTitle, findsOneWidget);
+    expect(find.text('Optional Phase 2 water sensor'), findsOneWidget);
+    expect(find.text('Output & Water Intake'), findsNothing);
+
+    final recentHeading = find.text('Recent Activity');
+    await tester.scrollUntilVisible(recentHeading, 200);
+    expect(recentHeading, findsOneWidget);
+
+    final peePill = find.text('Pee');
+    await tester.scrollUntilVisible(peePill, 150);
+    expect(peePill, findsWidgets);
+    expect(find.text('Poop'), findsWidgets);
+    expect(find.text('Pee + Poop'), findsOneWidget);
+    expect(find.text('Play / No Waste'), findsOneWidget);
+    expect(find.textContaining('Weight ID'), findsWidgets);
+    expect(find.textContaining('Vision AI'), findsOneWidget);
+    expect(find.textContaining('Confirmed'), findsOneWidget);
   });
 }

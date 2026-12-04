@@ -249,10 +249,12 @@ class AppLocalizations {
     return '${kg.toStringAsFixed(2)} kg · ${weightTrendText(rawTrend)} · $autoId';
   }
 
-  // Metric Cards
+  // Metric Cards (Litter-Base Native)
   String get dailyVisits => _pick('Daily Visits', '每日如廁次數', '1日のトイレ回数', '일일 화장실 방문');
+  String get peePerDay => _pick('Pee / Day', '每日尿尿次數', '1日のおしっこ', '일일 소변 횟수');
+  String get poopPerDay => _pick('Poop / Day', '每日便便次數', '1日のうんち', '일일 대변 횟수');
   String get avgDuration => _pick('Avg Duration', '平均停留時間', '平均滞在時間', '평균 머문 시간');
-  String get dailyOutput => _pick('Daily Output', '每日排尿量', '1日の排泄量', '일일 배뇨량');
+  String get dailyOutput => _pick('Daily Output', '每日排泄量', '1日の排泄量', '일일 배설량');
   String get dailyWater => _pick('Daily Water', '每日飲水量', '1日の飲水量', '일일 음수량');
   String get perDay => _pick('/day', '/天', '/日', '/일');
   String get secUnit => _pick('s', '秒', '秒', '초');
@@ -261,6 +263,52 @@ class AppLocalizations {
   String get onTrack => _pick('On track', '正常達標', '順調', '정상 범위');
   String vsAvg(String valWithUnit) =>
       _pick('vs $valWithUnit avg', '基準平均 $valWithUnit', '平均 $valWithUnit 比', '평균 $valWithUnit 대비');
+
+  // Multi-Cat 1-Tap Disambiguation
+  String get whoUsedLitterBox => _pick(
+        'Who just used the litter box?',
+        '剛剛是哪隻貓咪去上廁所？',
+        '今トイレを使ったのは誰ですか？',
+        '방금 화장실을 이용한 고양이는 누구인가요?',
+      );
+  String matchConfidence(int pct) =>
+      _pick('$pct% match', '符合度 $pct%', '一致度 $pct%', '$pct% 일치');
+  String assignedVisitSnackbar(String catName) => _pick(
+        'Confirmed visit for $catName ✓',
+        '已確認此筆為 $catName 的如廁紀錄 ✓',
+        '$catName の記録として確定しました ✓',
+        '$catName의 기록으로 확정되었습니다 ✓',
+      );
+  String assignErrorSnackbar(String err) => _pick(
+        'Could not assign cat: $err',
+        '無法指定貓咪：$err',
+        '猫を割り当てられませんでした: $err',
+        '고양이를 지정하지 못했습니다: $err',
+      );
+
+  // Waste Types & ID Methods
+  String get wastePee => _pick('Pee', '尿尿', 'おしっこ', '소변');
+  String get wastePoop => _pick('Poop', '便便', 'うんち', '대변');
+  String get wasteBoth => _pick('Pee + Poop', '尿尿＋便便', '両方', '소변 + 대변');
+  String get wasteNone => _pick('Play / No Waste', '玩耍／無排泄', '遊び・排泄なし', '놀이 / 배설 없음');
+
+  String wasteTypeLabel(String? type) => switch (type) {
+        'poop' => wastePoop,
+        'both' => wasteBoth,
+        'none' => wasteNone,
+        _ => wastePee,
+      };
+
+  String get idWeight => _pick('Weight ID', '體重識別', '体重認識', '체중 인식');
+  String get idVision => _pick('Vision AI', '影像辨識', 'カメラ認識', '비전 AI');
+  String get idManual => _pick('Confirmed', '飼主確認', '確認済み', '직접 확인');
+
+  String? idMethodLabel(String? method) => switch (method) {
+        'weight' => idWeight,
+        'vision' => idVision,
+        'manual' => idManual,
+        _ => null,
+      };
 
   // Freshness & Sensor
   String get litterBoxFreshness =>
@@ -367,6 +415,16 @@ class AppLocalizations {
       );
   String get dailyLitterVisits =>
       _pick('Daily Litter Visits', '每日如廁次數', '1日のトイレ回数', '일일 화장실 방문');
+  String get peeVsPoopTitle =>
+      _pick('Pee vs. Poop Breakdown', '每日尿尿與便便分佈', 'おしっこ・うんち内訳', '소변 / 대변 횟수 추이');
+  String get dailyOutputTitle =>
+      _pick('Daily Output (g)', '每日排泄重量 (g)', '1日の排泄量 (g)', '일일 배설량 (g)');
+  String get phase2WaterNote => _pick(
+        'Optional Phase 2 water sensor',
+        'Phase 2 飲水感測器選配數據',
+        'Phase 2 飲水センサー（任意）',
+        'Phase 2 음수 센서(선택)',
+      );
   String dashedBaseline(String val) => _pick(
         'Dashed line = 7-day baseline ($val/day)',
         '虛線 = 7 日基準線 ($val 次/天)',
@@ -624,6 +682,24 @@ class AppLocalizations {
       _pick('Simulate Litter Visit', '模擬如廁事件', 'トイレ使用を送信', '화장실 방문 시뮬레이션');
   String get simulateWaterDrink =>
       _pick('Simulate Water Drink', '模擬飲水事件', '飲水を送信', '음수 시뮬레이션');
+  String get simulateAmbiguousVisit => _pick(
+        'Simulate 2-Cat Ambiguous Visit',
+        '模擬雙貓模糊識別事件',
+        '2匹の識別あいまいイベントを送信',
+        '다묘 모호 방문 시뮬레이션',
+      );
+  String get simulateAmbiguousVisitSub => _pick(
+        'Triggers 1-tap disambiguation card on Home',
+        '在首頁觸發單鍵雙貓身分確認卡片',
+        'ホームに1タップ確認カードを表示',
+        '홈 화면에 1탭 고양이 확인 카드를 표시합니다',
+      );
+  String get ambiguousVisitCreatedSnackbar => _pick(
+        'Simulated ambiguous visit! Check Home to confirm who went.',
+        '已模擬雙貓模糊事件！請回首頁單鍵確認是哪隻貓咪。',
+        'あいまいなトイレ記録を送信しました。ホームで確認してください。',
+        '모호한 방문이 생성되었습니다! 홈에서 고양이를 확인해 주세요.',
+      );
   String get sensorHeartbeatLogs =>
       _pick('Sensor Heartbeat Logs', '感測器心跳紀錄', 'センサーハートビート履歴', '센서 하트비트 로그');
   String get noHeartbeatsYet => _pick(

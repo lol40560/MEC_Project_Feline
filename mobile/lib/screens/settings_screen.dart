@@ -114,6 +114,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _simulateAmbiguousVisit(AppLocalizations l10n) async {
+    setState(() => _simulatingType = 'ambiguous');
+    try {
+      await widget.controller.simulateAmbiguousVisit();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.ambiguousVisitCreatedSnackbar)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not simulate ambiguous visit: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _simulatingType = null);
+      }
+    }
+  }
+
   Future<void> _submitCat(AppLocalizations l10n) async {
     if (!_catFormKey.currentState!.validate()) {
       AppHaptics.warning();
@@ -1100,6 +1120,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 10),
+                        ChunkyButton(
+                          key: const ValueKey('simulate_ambiguous_visit_btn'),
+                          label: l10n.simulateAmbiguousVisit,
+                          subtitle: l10n.simulateAmbiguousVisitSub,
+                          icon: Icons.group_rounded,
+                          backgroundColor: AppColors.apricot,
+                          isLoading: _simulatingType == 'ambiguous',
+                          onPressed: busyDemo
+                              ? null
+                              : () => _simulateAmbiguousVisit(l10n),
                         ),
                         const SizedBox(height: 16),
                         const Divider(),

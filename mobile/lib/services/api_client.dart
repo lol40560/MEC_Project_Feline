@@ -177,6 +177,55 @@ class ApiClient {
     );
   }
 
+  Future<SimulatedEventResult> simulateAmbiguousVisit() async {
+    final resp = await _http
+        .post(_uri('/api/v1/demo/simulate-ambiguous-visit'))
+        .timeout(timeout);
+    if (resp.statusCode != 200) {
+      throw _buildError(resp);
+    }
+    return SimulatedEventResult.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<List<TelemetryEvent>> getUnassignedEvents({
+    String? householdId,
+  }) async {
+    final query = <String, String>{};
+    if (householdId != null) {
+      query['household_id'] = householdId;
+    }
+    final resp = await _http
+        .get(_uri('/api/v1/events/unassigned', query))
+        .timeout(timeout);
+    if (resp.statusCode != 200) {
+      throw _buildError(resp);
+    }
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    final eventsJson = body['events'] as List<dynamic>? ?? [];
+    return eventsJson
+        .map((e) => TelemetryEvent.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<TelemetryEvent> assignEventCat(String eventId, String catId) async {
+    final encodedId = Uri.encodeComponent(eventId);
+    final resp = await _http
+        .post(
+          _uri('/api/v1/events/$encodedId/assign-cat'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'cat_id': catId}),
+        )
+        .timeout(timeout);
+    if (resp.statusCode != 200) {
+      throw _buildError(resp);
+    }
+    return TelemetryEvent.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<List<PairedDevice>> getDevices() async {
     final resp = await _http.get(_uri('/api/v1/devices')).timeout(timeout);
     if (resp.statusCode != 200) {

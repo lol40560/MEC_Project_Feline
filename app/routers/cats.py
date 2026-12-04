@@ -23,8 +23,10 @@ from app.schemas import (
     CatUpdate,
     DailyBucketOut,
     DeviceHealthOut,
+    Recent3dOut,
     ScoopResponse,
     TelemetryEventOut,
+    classify_waste_type,
 )
 from app.services.anomaly import compute_baseline_7d, compute_cat_status
 from app.services.vet_report import generate_vet_summary_pdf
@@ -299,6 +301,8 @@ def build_cat_summary(db: Session, cat_id: str, days: int) -> CatSummaryResponse
     )
     baseline_7d = Baseline7dOut(
         mean_daily_visits=float(baseline_raw["mean_daily_visits"] or 0.0),
+        mean_daily_pee=float(baseline_raw.get("mean_daily_pee") or 0.0),
+        mean_daily_poop=float(baseline_raw.get("mean_daily_poop") or 0.0),
         avg_duration_sec=baseline_raw["avg_duration_sec"],
         mean_daily_output_g=float(baseline_raw["mean_daily_output_g"] or 0.0),
         mean_daily_water_ml=float(baseline_raw["mean_daily_water_ml"] or 0.0),
@@ -339,11 +343,26 @@ def build_cat_summary(db: Session, cat_id: str, days: int) -> CatSummaryResponse
         total_water = sum(
             ev.water_ml for ev in waters if ev.water_ml is not None
         )
+        pee_count = 0
+        poop_count = 0
+        for visit in visits:
+            wt = visit.waste_type or classify_waste_type(
+                visit.delta_weight_g, visit.ammonia_voc_index
+            )
+            if wt == "pee":
+                pee_count += 1
+            elif wt == "poop":
+                poop_count += 1
+            elif wt == "both":
+                pee_count += 1
+                poop_count += 1
 
         daily_series.append(
             DailyBucketOut(
                 date=day_str,
                 visit_count=len(visits),
+                pee_count=pee_count,
+                poop_count=poop_count,
                 avg_duration_sec=(
                     round(sum(durations) / len(durations), 2) if durations else None
                 ),
@@ -354,6 +373,32 @@ def build_cat_summary(db: Session, cat_id: str, days: int) -> CatSummaryResponse
                 ),
             )
         )
+
+    recent_slice = daily_series[-3:] if daily_series else []
+    if recent_slice:
+        rn = len(recent_slice)
+        dur_weighted = 0.0
+        visit_total = 0
+        for d in recent_slice:
+            if d.avg_duration_sec is not None and d.visit_count > 0:
+                dur_weighted += d.avg_duration_sec * d.visit_count
+                visit_total += d.visit_count
+        recent_3d = Recent3dOut(
+            mean_daily_visits=round(sum(d.visit_count for d in recent_slice) / rn, 2),
+            mean_daily_pee=round(sum(d.pee_count for d in recent_slice) / rn, 2),
+            mean_daily_poop=round(sum(d.poop_count for d in recent_slice) / rn, 2),
+            avg_duration_sec=(
+                round(dur_weighted / visit_total, 2) if visit_total > 0 else None
+            ),
+            mean_daily_output_g=round(
+                sum(d.total_output_g for d in recent_slice) / rn, 2
+            ),
+            mean_daily_water_ml=round(
+                sum(d.total_water_ml for d in recent_slice) / rn, 2
+            ),
+        )
+    else:
+        recent_3d = Recent3dOut()
 
     active_alerts = list(
         db.scalars(
@@ -381,6 +426,7 @@ def build_cat_summary(db: Session, cat_id: str, days: int) -> CatSummaryResponse
         box_freshness=box_freshness,
         hourly_activity=hourly_activity,
         baseline_7d=baseline_7d,
+        recent_3d=recent_3d,
         daily_series=daily_series,
         active_alerts=[AlertOut.model_validate(a) for a in active_alerts],
     )

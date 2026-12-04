@@ -73,6 +73,9 @@ def init_db() -> None:
         ("cats", "last_scooped_at", "DATETIME"),
         ("telemetry_events", "ammonia_voc_index", "INTEGER"),
         ("telemetry_events", "humidity_pct", "FLOAT"),
+        ("telemetry_events", "waste_type", "VARCHAR(16)"),
+        ("telemetry_events", "identification_method", "VARCHAR(24)"),
+        ("telemetry_events", "identification_confidence", "FLOAT"),
     ]
     with engine.begin() as conn:
         existing_tables = set(inspector.get_table_names())

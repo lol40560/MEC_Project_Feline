@@ -29,11 +29,13 @@ class HealthController extends ChangeNotifier {
   CatSummary? summary;
   List<AlertItem> alerts = [];
   List<TelemetryEvent> events = [];
+  List<TelemetryEvent> unassignedEvents = [];
 
   bool isLoading = false;
   bool isSwitchingScenario = false;
   bool isSimulatingEvent = false;
   bool isScooping = false;
+  String? assigningEventId;
   bool healthAlertsEnabled = true;
   bool petActivityEnabled = true;
   bool hapticsEnabled = true;
@@ -248,6 +250,7 @@ class HealthController extends ChangeNotifier {
         summary = null;
         alerts = [];
         events = [];
+        unassignedEvents = await _fetchUnassignedSafely();
       }
     } catch (e) {
       errorMessage = e.toString();
@@ -259,19 +262,30 @@ class HealthController extends ChangeNotifier {
     }
   }
 
+  Future<List<TelemetryEvent>> _fetchUnassignedSafely() async {
+    try {
+      return await _api.getUnassignedEvents();
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<void> _loadCatData(String catId, {required bool notifyNew}) async {
     final results = await Future.wait([
       _api.getCatSummary(catId, days: chartDays),
       _api.getCatAlerts(catId),
       _api.getCatEvents(catId, days: 30),
+      _fetchUnassignedSafely(),
     ]);
     final loadedSummary = results[0] as CatSummary;
     final loadedAlerts = results[1] as List<AlertItem>;
     final loadedEvents = results[2] as List<TelemetryEvent>;
+    final loadedUnassigned = results[3] as List<TelemetryEvent>;
 
     summary = loadedSummary;
     alerts = loadedAlerts;
     events = loadedEvents;
+    unassignedEvents = loadedUnassigned;
 
     await _processNotifications(
       catId: catId,
@@ -279,6 +293,51 @@ class HealthController extends ChangeNotifier {
       events: loadedEvents,
       notifyNew: notifyNew,
     );
+  }
+
+  Future<TelemetryEvent> assignUnassignedEvent(
+    String eventId,
+    String catId,
+  ) async {
+    assigningEventId = eventId;
+    errorMessage = null;
+    notifyListeners();
+
+    try {
+      final updated = await _api.assignEventCat(eventId, catId);
+      unassignedEvents =
+          unassignedEvents.where((e) => e.eventId != eventId).toList();
+      await refresh(preferredCatId: selectedCatId ?? catId, notifyNew: false);
+      return updated;
+    } catch (e) {
+      errorMessage = e.toString();
+      rethrow;
+    } finally {
+      assigningEventId = null;
+      if (!_disposed) {
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<SimulatedEventResult> simulateAmbiguousVisit() async {
+    isSimulatingEvent = true;
+    errorMessage = null;
+    notifyListeners();
+
+    try {
+      final result = await _api.simulateAmbiguousVisit();
+      await refresh(preferredCatId: selectedCatId, notifyNew: false);
+      return result;
+    } catch (e) {
+      errorMessage = e.toString();
+      rethrow;
+    } finally {
+      isSimulatingEvent = false;
+      if (!_disposed) {
+        notifyListeners();
+      }
+    }
   }
 
   Future<void> _processNotifications({

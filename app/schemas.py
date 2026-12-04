@@ -3,6 +3,28 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+WasteType = Literal["pee", "poop", "both", "none"]
+IdentificationMethod = Literal["weight", "vision", "manual", "unassigned"]
+
+
+def classify_waste_type(
+    delta_weight_g: Optional[float],
+    ammonia_voc_index: Optional[int],
+) -> str:
+    """Auto-classify litter visit waste type from weight delta and VOC index."""
+    if delta_weight_g is not None and delta_weight_g < 5.0:
+        return "none"
+    if (
+        ammonia_voc_index is not None
+        and ammonia_voc_index >= 200
+        and delta_weight_g is not None
+        and delta_weight_g >= 55.0
+    ):
+        return "both"
+    if ammonia_voc_index is not None and ammonia_voc_index >= 200:
+        return "poop"
+    return "pee"
+
 
 class TelemetryMetrics(BaseModel):
     """Sensor measurements attached to a telemetry event."""
@@ -13,6 +35,7 @@ class TelemetryMetrics(BaseModel):
     water_ml: Optional[float] = Field(default=None, ge=0)
     ammonia_voc_index: Optional[int] = Field(default=None, ge=0, le=500)
     humidity_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    waste_type: Optional[WasteType] = None
 
     @field_validator("duration_sec", "ammonia_voc_index", mode="before")
     @classmethod
@@ -42,6 +65,9 @@ class TelemetryEventIn(BaseModel):
     event_type: Literal["litter_visit", "water_intake", "heartbeat"]
     metrics: TelemetryMetrics = Field(default_factory=TelemetryMetrics)
     device_health: Optional[DeviceHealth] = None
+    waste_type: Optional[WasteType] = None
+    identification_method: Optional[IdentificationMethod] = None
+    identification_confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
     @field_validator("timestamp")
     @classmethod
@@ -82,9 +108,25 @@ class TelemetryEventOut(BaseModel):
     water_ml: Optional[float]
     ammonia_voc_index: Optional[int] = None
     humidity_pct: Optional[float] = None
+    waste_type: Optional[str] = None
+    identification_method: Optional[str] = None
+    identification_confidence: Optional[float] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class UnassignedEventsResponse(BaseModel):
+    """List of recent unassigned litter visit events awaiting household confirmation."""
+
+    count: int
+    events: list[TelemetryEventOut]
+
+
+class AssignCatIn(BaseModel):
+    """Payload to assign an unassigned litter visit event to a specific cat."""
+
+    cat_id: str = Field(min_length=1, max_length=64)
 
 
 class CatEventsResponse(BaseModel):
@@ -201,6 +243,8 @@ class Baseline7dOut(BaseModel):
     """7-day rolling baseline metrics for dashboard display."""
 
     mean_daily_visits: float
+    mean_daily_pee: float = 0.0
+    mean_daily_poop: float = 0.0
     avg_duration_sec: Optional[float]
     mean_daily_output_g: float
     mean_daily_water_ml: float
@@ -212,10 +256,23 @@ class DailyBucketOut(BaseModel):
 
     date: str
     visit_count: int
+    pee_count: int = 0
+    poop_count: int = 0
     avg_duration_sec: Optional[float]
     total_output_g: float
     total_water_ml: float
     avg_cat_weight_g: Optional[float]
+
+
+class Recent3dOut(BaseModel):
+    """3-day rolling average metrics for dashboard KPI tiles."""
+
+    mean_daily_visits: float = 0.0
+    mean_daily_pee: float = 0.0
+    mean_daily_poop: float = 0.0
+    avg_duration_sec: Optional[float] = None
+    mean_daily_output_g: float = 0.0
+    mean_daily_water_ml: float = 0.0
 
 
 class BoxFreshnessOut(BaseModel):
@@ -246,6 +303,7 @@ class CatSummaryResponse(BaseModel):
     box_freshness: BoxFreshnessOut
     hourly_activity: list[int]
     baseline_7d: Baseline7dOut
+    recent_3d: Optional[Recent3dOut] = None
     daily_series: list[DailyBucketOut]
     active_alerts: list[AlertOut]
 

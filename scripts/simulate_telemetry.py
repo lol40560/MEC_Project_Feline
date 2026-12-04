@@ -76,6 +76,9 @@ def _make_payload(
     ammonia_voc_index: int | None = None,
     humidity_pct: float | None = None,
     device_health: dict[str, Any] | None = None,
+    waste_type: str | None = None,
+    identification_method: str | None = None,
+    identification_confidence: float | None = None,
 ) -> dict[str, Any]:
     ts_local = timestamp.astimezone(TAIPEI_TZ)
     event_id = f"evt-{scenario}-{ts_local.strftime('%Y%m%d-%H%M%S')}-{seq:04d}"
@@ -96,6 +99,12 @@ def _make_payload(
             "humidity_pct": humidity_pct,
         },
     }
+    if waste_type is not None:
+        payload["waste_type"] = waste_type
+    if identification_method is not None:
+        payload["identification_method"] = identification_method
+    if identification_confidence is not None:
+        payload["identification_confidence"] = identification_confidence
     if device_health is not None:
         payload["device_health"] = device_health
     return payload
@@ -152,6 +161,14 @@ def generate_events(
             for idx, (ts, output_g) in enumerate(
                 zip(_sample_spaced_timestamps(rng, start, end, visit_count), urine_outputs)
             ):
+                if idx == visit_count - 1 and day % 3 == 0:
+                    w_type = "both"
+                elif idx == visit_count - 1:
+                    w_type = "poop"
+                else:
+                    w_type = "pee"
+                id_method = "vision" if idx == 0 and day % 4 == 0 else "weight"
+                id_conf = round(rng.uniform(0.88, 0.99), 2)
                 add_event(
                     timestamp=ts,
                     event_type="litter_visit",
@@ -162,6 +179,9 @@ def generate_events(
                     ammonia_voc_index=max(60, min(500, 90 + idx * 24 + env_rng.randint(-6, 10))),
                     humidity_pct=round(env_rng.uniform(48.0, 58.0), 1),
                     device_health=health,
+                    waste_type=w_type,
+                    identification_method=id_method,
+                    identification_confidence=id_conf,
                 )
 
             if include_water:
@@ -202,6 +222,8 @@ def generate_events(
             for idx, (ts, output_g) in enumerate(
                 zip(_sample_spaced_timestamps(rng, start, end, visit_count), urine_outputs)
             ):
+                w_type = "poop" if idx == visit_count - 1 else "pee"
+                id_method = "vision" if idx == 0 and day % 5 == 0 else "weight"
                 add_event(
                     timestamp=ts,
                     event_type="litter_visit",
@@ -211,6 +233,9 @@ def generate_events(
                     ammonia_voc_index=max(60, min(500, 90 + idx * 24 + env_rng.randint(-6, 10))),
                     humidity_pct=round(env_rng.uniform(48.0, 58.0), 1),
                     device_health=health,
+                    waste_type=w_type,
+                    identification_method=id_method,
+                    identification_confidence=round(rng.uniform(0.86, 0.98), 2),
                 )
 
             if include_water:
@@ -246,15 +271,20 @@ def generate_events(
 
             spike_count = rng.randint(8, 12)
             for idx, ts in enumerate(_sample_timestamps(rng, start, effective_end, spike_count)):
+                delta_g = round(rng.uniform(0.0, 5.0), 1)
+                w_type = "none" if delta_g < 4.5 else "pee"
                 add_event(
                     timestamp=ts,
                     event_type="litter_visit",
                     duration_sec=rng.randint(5, 15),
-                    delta_weight_g=round(rng.uniform(0.0, 5.0), 1),
+                    delta_weight_g=delta_g,
                     cat_weight_g=round(4340.0 + rng.uniform(-30.0, 30.0), 1),
                     ammonia_voc_index=min(500, 160 + min(idx * 14, 140) + env_rng.randint(-8, 12)),
                     humidity_pct=round(env_rng.uniform(56.0, 68.0), 1),
                     device_health=health,
+                    waste_type=w_type,
+                    identification_method="weight",
+                    identification_confidence=round(rng.uniform(0.84, 0.96), 2),
                 )
 
             add_event(
@@ -298,6 +328,8 @@ def generate_events(
                 else:
                     voc_val = max(60, min(500, int(120 + 95 * progress + idx * 18 + env_rng.randint(-8, 8))))
                     hum_val = round(54.0 + 16.0 * progress + env_rng.uniform(-2.0, 2.0), 1)
+                w_type = "poop" if idx == 2 and day % 2 == 0 else "pee"
+                id_method = "vision" if idx == 1 and day % 4 == 0 else "weight"
                 add_event(
                     timestamp=ts,
                     event_type="litter_visit",
@@ -307,6 +339,9 @@ def generate_events(
                     ammonia_voc_index=voc_val,
                     humidity_pct=hum_val,
                     device_health=health,
+                    waste_type=w_type,
+                    identification_method=id_method,
+                    identification_confidence=round(rng.uniform(0.87, 0.98), 2),
                 )
 
             # 4 water intake events/day, baseline ~45mL each (~180mL/day), scaling with multiplier

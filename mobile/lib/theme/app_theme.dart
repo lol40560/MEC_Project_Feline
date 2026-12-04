@@ -41,6 +41,10 @@ class AppColors {
   static const Color nightSlate = Color(0xFF6E7699);
   static const Color nightSlateSoft = Color(0xFFEFF0F7);
 
+  static const Color violet = Color(0xFF7B6BA8);
+  static const Color violetDark = Color(0xFF554582);
+  static const Color violetSoft = Color(0xFFF1EEF8);
+
   // Mascot accents
   static const Color catOutline = Color(0xFF5C341E);
   static const Color catBlush = Color(0xFFF5B2AA);

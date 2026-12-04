@@ -183,7 +183,7 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          _buildLegend(l10n),
+                                          _buildLegend(l10n, summary),
                                           const SizedBox(height: 12),
                                           SizedBox(
                                             height: chartHeight,
@@ -225,23 +225,35 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
     CatSummary? summary,
   ) {
     final baseline = summary?.baseline7d;
+    final hasWasteBreakdown = summary != null &&
+        summary.dailySeries.any((d) => d.peeCount > 0 || d.poopCount > 0);
+    final hasWaterData =
+        summary != null && summary.dailySeries.any((d) => d.totalWaterMl > 0);
     return switch (widget.kind) {
       ExpandedChartKind.dailyVisits => (
           Icons.pets_rounded,
           AppColors.sageSoft,
           AppColors.sageDark,
-          l10n.dailyLitterVisits,
+          hasWasteBreakdown ? l10n.peeVsPoopTitle : l10n.dailyLitterVisits,
           l10n.dashedBaseline(
             (baseline?.meanDailyVisits ?? 0).toStringAsFixed(1),
           ),
         ),
-      ExpandedChartKind.hydrationOutput => (
-          Icons.water_drop_rounded,
-          AppColors.waterTealSoft,
-          AppColors.waterTealDark,
-          l10n.outputAndWaterIntake,
-          '${l10n.waterMl} · ${l10n.outputG}',
-        ),
+      ExpandedChartKind.hydrationOutput => hasWaterData
+          ? (
+              Icons.water_drop_rounded,
+              AppColors.waterTealSoft,
+              AppColors.waterTealDark,
+              l10n.outputAndWaterIntake,
+              '${l10n.waterMl} · ${l10n.outputG}',
+            )
+          : (
+              Icons.scale_rounded,
+              AppColors.sageSoft,
+              AppColors.sageDark,
+              l10n.dailyOutputTitle,
+              l10n.outputG,
+            ),
       ExpandedChartKind.hourlyActivity => (
           Icons.schedule_rounded,
           AppColors.nightSlateSoft,
@@ -261,27 +273,64 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
     };
   }
 
-  Widget _buildLegend(AppLocalizations l10n) {
+  Widget _buildLegend(AppLocalizations l10n, CatSummary summary) {
+    final hasWasteBreakdown =
+        summary.dailySeries.any((d) => d.peeCount > 0 || d.poopCount > 0);
+    final hasWaterData =
+        summary.dailySeries.any((d) => d.totalWaterMl > 0);
     return switch (widget.kind) {
       ExpandedChartKind.dailyVisits => Wrap(
           spacing: 14,
           runSpacing: 4,
-          children: [
-            _ModalLegendDot(
-              color: AppColors.sage.withValues(alpha: 0.36),
-              label: l10n.typical,
-            ),
-            _ModalLegendDot(color: AppColors.sage, label: l10n.today),
-            _ModalLegendDot(color: AppColors.apricot, label: l10n.outlier),
-          ],
+          children: hasWasteBreakdown
+              ? [
+                  _ModalLegendDot(
+                    color: AppColors.waterTeal,
+                    label: l10n.wastePee,
+                  ),
+                  _ModalLegendDot(
+                    color: AppColors.amber,
+                    label: l10n.wastePoop,
+                  ),
+                ]
+              : [
+                  _ModalLegendDot(
+                    color: AppColors.sage.withValues(alpha: 0.36),
+                    label: l10n.typical,
+                  ),
+                  _ModalLegendDot(color: AppColors.sage, label: l10n.today),
+                  _ModalLegendDot(color: AppColors.apricot, label: l10n.outlier),
+                ],
         ),
       ExpandedChartKind.hydrationOutput => Wrap(
           spacing: 14,
           runSpacing: 4,
-          children: [
-            _ModalLegendDot(color: AppColors.waterTeal, label: l10n.waterMl),
-            _ModalLegendDot(color: AppColors.apricot, label: l10n.outputG),
-          ],
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: hasWaterData
+              ? [
+                  _ModalLegendDot(
+                    color: AppColors.waterTeal,
+                    label: l10n.waterMl,
+                  ),
+                  _ModalLegendDot(
+                    color: AppColors.apricot,
+                    label: l10n.outputG,
+                  ),
+                ]
+              : [
+                  _ModalLegendDot(
+                    color: AppColors.sage,
+                    label: l10n.outputG,
+                  ),
+                  Text(
+                    l10n.phase2WaterNote,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textTertiary,
+                    ),
+                  ),
+                ],
         ),
       ExpandedChartKind.hourlyActivity => Wrap(
           spacing: 14,
@@ -339,10 +388,18 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
       );
     }
 
+    final hasWasteBreakdown =
+        series.any((d) => d.peeCount > 0 || d.poopCount > 0);
     final baseline = summary.baseline7d.meanDailyVisits;
     final maxVisits = series.fold<double>(
       baseline,
-      (m, d) => math.max(m, d.visitCount.toDouble()),
+      (m, d) => math.max(
+        m,
+        math.max(
+          d.visitCount.toDouble(),
+          (d.peeCount + d.poopCount).toDouble(),
+        ),
+      ),
     );
     final maxY = math.max(5.0, (maxVisits * 1.25).ceilToDouble());
     final labelStep = series.length <= 10 ? 1 : 3;
@@ -438,8 +495,12 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
               getTooltipColor: (_) => AppColors.textPrimary,
               getTooltipItem: (group, _, rod, _) {
                 final point = series[group.x];
+                final tooltipText = hasWasteBreakdown &&
+                        (point.peeCount > 0 || point.poopCount > 0)
+                    ? '${point.date}\n${l10n.wastePee}: ${point.peeCount} · ${l10n.wastePoop}: ${point.poopCount}'
+                    : '${point.date}\n${l10n.visitsTooltip(rod.toY.toInt())}';
                 return BarTooltipItem(
-                  '${point.date}\n${l10n.visitsTooltip(rod.toY.toInt())}',
+                  tooltipText,
                   const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
@@ -450,7 +511,53 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
             ),
           ),
           barGroups: List.generate(series.length, (i) {
-            final count = series[i].visitCount;
+            final point = series[i];
+            final rodWidth = series.length <= 10 ? 22.0 : 12.0;
+            if (hasWasteBreakdown) {
+              final pee = point.peeCount.toDouble();
+              final poop = point.poopCount.toDouble();
+              final stackedTotal = pee + poop;
+              if (stackedTotal > 0) {
+                return BarChartGroupData(
+                  x: i,
+                  barRods: [
+                    BarChartRodData(
+                      toY: stackedTotal,
+                      width: rodWidth,
+                      color: AppColors.waterTeal,
+                      rodStackItems: [
+                        if (pee > 0)
+                          BarChartRodStackItem(0, pee, AppColors.waterTeal),
+                        if (poop > 0)
+                          BarChartRodStackItem(
+                            pee,
+                            stackedTotal,
+                            AppColors.amber,
+                          ),
+                      ],
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(6),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return BarChartGroupData(
+                x: i,
+                barRods: [
+                  BarChartRodData(
+                    toY: point.visitCount.toDouble(),
+                    width: rodWidth,
+                    color: AppColors.textTertiary.withValues(alpha: 0.35),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(6),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            final count = point.visitCount;
             final isToday = i == series.length - 1;
             final isOutlier = baseline > 0 &&
                 (count >= baseline * 1.45 ||
@@ -466,7 +573,7 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
               barRods: [
                 BarChartRodData(
                   toY: count.toDouble(),
-                  width: series.length <= 10 ? 22 : 12,
+                  width: rodWidth,
                   color: barColor,
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(6),
@@ -503,9 +610,13 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
       );
     }
 
+    final hasWaterData = series.any((p) => p.totalWaterMl > 0);
     double maxVal = 50;
     for (final p in series) {
-      maxVal = math.max(maxVal, math.max(p.totalWaterMl, p.totalOutputG));
+      maxVal = math.max(
+        maxVal,
+        hasWaterData ? math.max(p.totalWaterMl, p.totalOutputG) : p.totalOutputG,
+      );
     }
     final maxY = ((maxVal * 1.2) / 50).ceil() * 50.0;
     final yInterval = math.max(50.0, (maxY / 4).roundToDouble());
@@ -614,7 +725,7 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
                       0,
                       math.min(series.length - 1, spot.x.round()),
                     );
-                    final isWater = spot.barIndex == 0;
+                    final isWater = hasWaterData && spot.barIndex == 0;
                     final rawVal = isWater
                         ? series[idx].totalWaterMl
                         : series[idx].totalOutputG;
@@ -634,33 +745,34 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
               ),
             ),
             lineBarsData: [
-              LineChartBarData(
-                spots: waterSpots,
-                isCurved: true,
-                curveSmoothness: 0.34,
-                preventCurveOverShooting: true,
-                color: AppColors.waterTeal,
-                barWidth: 2.8,
-                dotData: const FlDotData(show: true),
-                belowBarData: BarAreaData(
-                  show: true,
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      AppColors.waterTeal.withValues(alpha: 0.16),
-                      AppColors.waterTeal.withValues(alpha: 0.0),
-                    ],
+              if (hasWaterData)
+                LineChartBarData(
+                  spots: waterSpots,
+                  isCurved: true,
+                  curveSmoothness: 0.34,
+                  preventCurveOverShooting: true,
+                  color: AppColors.waterTeal,
+                  barWidth: 2.8,
+                  dotData: const FlDotData(show: true),
+                  belowBarData: BarAreaData(
+                    show: true,
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        AppColors.waterTeal.withValues(alpha: 0.16),
+                        AppColors.waterTeal.withValues(alpha: 0.0),
+                      ],
+                    ),
                   ),
                 ),
-              ),
               LineChartBarData(
                 spots: outputSpots,
                 isCurved: true,
                 curveSmoothness: 0.34,
                 preventCurveOverShooting: true,
-                color: AppColors.apricot,
-                barWidth: 2.3,
+                color: hasWaterData ? AppColors.apricot : AppColors.sage,
+                barWidth: hasWaterData ? 2.3 : 2.8,
                 dotData: const FlDotData(show: true),
                 belowBarData: BarAreaData(
                   show: true,
@@ -668,8 +780,10 @@ class _ExpandedChartModalState extends State<ExpandedChartModal> {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      AppColors.apricot.withValues(alpha: 0.12),
-                      AppColors.apricot.withValues(alpha: 0.0),
+                      (hasWaterData ? AppColors.apricot : AppColors.sage)
+                          .withValues(alpha: 0.14),
+                      (hasWaterData ? AppColors.apricot : AppColors.sage)
+                          .withValues(alpha: 0.0),
                     ],
                   ),
                 ),
@@ -1075,6 +1189,11 @@ class _SummaryStatsStrip extends StatelessWidget {
 
     switch (kind) {
       case ExpandedChartKind.dailyVisits:
+        final hasWasteBreakdown =
+            series.any((d) => d.peeCount > 0 || d.poopCount > 0);
+        final wasteBaselineSub = hasWasteBreakdown
+            ? '${l10n.wastePee} ${base.meanDailyPee.toStringAsFixed(1)} · ${l10n.wastePoop} ${base.meanDailyPoop.toStringAsFixed(1)}'
+            : null;
         if (series.isEmpty) {
           return [
             (label: l10n.statMin, value: '—', subValue: null),
@@ -1083,7 +1202,7 @@ class _SummaryStatsStrip extends StatelessWidget {
             (
               label: l10n.statBaseline7d,
               value: base.meanDailyVisits.toStringAsFixed(1),
-              subValue: null,
+              subValue: wasteBaselineSub,
             ),
           ];
         }
@@ -1098,21 +1217,30 @@ class _SummaryStatsStrip extends StatelessWidget {
           (
             label: l10n.statBaseline7d,
             value: base.meanDailyVisits.toStringAsFixed(1),
-            subValue: null,
+            subValue: wasteBaselineSub,
           ),
         ];
 
       case ExpandedChartKind.hydrationOutput:
+        final hasWaterData =
+            series.any((d) => d.totalWaterMl > 0) || base.meanDailyWaterMl > 0;
         if (series.isEmpty) {
           return [
             (label: l10n.statMin, value: '—', subValue: null),
             (label: l10n.statAverage, value: '—', subValue: null),
             (label: l10n.statMax, value: '—', subValue: null),
-            (
-              label: l10n.statBaseline7d,
-              value: '${base.meanDailyWaterMl.round()} ${l10n.mlUnit}',
-              subValue: '${base.meanDailyOutputG.round()} ${l10n.gramUnit}',
-            ),
+            hasWaterData
+                ? (
+                    label: l10n.statBaseline7d,
+                    value: '${base.meanDailyWaterMl.round()} ${l10n.mlUnit}',
+                    subValue:
+                        '${base.meanDailyOutputG.round()} ${l10n.gramUnit}',
+                  )
+                : (
+                    label: l10n.statBaseline7d,
+                    value: '${base.meanDailyOutputG.round()} ${l10n.gramUnit}',
+                    subValue: null,
+                  ),
           ];
         }
         final waters = series.map((d) => d.totalWaterMl).toList();
@@ -1123,6 +1251,30 @@ class _SummaryStatsStrip extends StatelessWidget {
         final minO = outputs.reduce(math.min);
         final maxO = outputs.reduce(math.max);
         final avgO = outputs.fold<double>(0, (a, b) => a + b) / outputs.length;
+        if (!hasWaterData) {
+          return [
+            (
+              label: l10n.statMin,
+              value: '${minO.round()} ${l10n.gramUnit}',
+              subValue: null,
+            ),
+            (
+              label: l10n.statAverage,
+              value: '${avgO.round()} ${l10n.gramUnit}',
+              subValue: null,
+            ),
+            (
+              label: l10n.statMax,
+              value: '${maxO.round()} ${l10n.gramUnit}',
+              subValue: null,
+            ),
+            (
+              label: l10n.statBaseline7d,
+              value: '${base.meanDailyOutputG.round()} ${l10n.gramUnit}',
+              subValue: null,
+            ),
+          ];
+        }
         return [
           (
             label: l10n.statMin,

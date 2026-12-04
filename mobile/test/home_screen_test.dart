@@ -75,6 +75,8 @@ Map<String, dynamic> _summaryPayload({
       'hourly_activity': List<int>.generate(24, (h) => h == 8 ? 2 : 0),
       'baseline_7d': {
         'mean_daily_visits': 3.0,
+        'mean_daily_pee': 2.0,
+        'mean_daily_poop': 1.0,
         'avg_duration_sec': 50.0,
         'mean_daily_output_g': 120.0,
         'mean_daily_water_ml': 180.0,
@@ -84,6 +86,8 @@ Map<String, dynamic> _summaryPayload({
         {
           'date': '2026-11-30',
           'visit_count': 3,
+          'pee_count': 2,
+          'poop_count': 1,
           'avg_duration_sec': 49.0,
           'total_output_g': 118.0,
           'total_water_ml': 182.0,
@@ -92,6 +96,8 @@ Map<String, dynamic> _summaryPayload({
         {
           'date': '2026-12-01',
           'visit_count': critical ? 9 : 3,
+          'pee_count': critical ? 2 : 2,
+          'poop_count': critical ? 0 : 1,
           'avg_duration_sec': critical ? 9.0 : 52.0,
           'total_output_g': critical ? 12.0 : 122.0,
           'total_water_ml': waterMl,
@@ -211,10 +217,11 @@ void main() {
     expect(find.text('On track'), findsNWidgets(4));
     expect(find.textContaining('4.35 kg · Stable · Auto-ID ready'),
         findsOneWidget);
-    expect(find.text('Daily Visits'), findsOneWidget);
+    expect(find.text('Pee / Day'), findsOneWidget);
+    expect(find.text('Poop / Day'), findsOneWidget);
     expect(find.text('Avg Duration'), findsOneWidget);
     expect(find.text('Daily Output'), findsOneWidget);
-    expect(find.text('Daily Water'), findsOneWidget);
+    expect(find.text('Daily Water'), findsNothing);
     expect(find.text('Vet PDF'), findsOneWidget);
 
     // Tap-to-pet shows playful bubble
@@ -503,5 +510,139 @@ void main() {
     await tester.pump();
 
     expect(find.byType(CatMascot), findsNWidgets(3));
+  });
+
+  testWidgets(
+      'HomeScreen renders 1-tap multi-cat disambiguation card and assigns visit to Yuzu',
+      (WidgetTester tester) async {
+    var assignedCatId = '';
+    var hasUnassigned = true;
+
+    final yuzuCat = {
+      'id': 'cat-yuzu-02',
+      'household_id': 'hh-8842',
+      'name': 'Yuzu',
+      'age_years': 3.0,
+      'breed': 'Domestic Shorthair',
+      'baseline_weight_g': 3200.0,
+      'medical_notes': '2nd household cat',
+      'created_at': '2026-12-01T00:00:00Z',
+      'current_status': 'NORMAL',
+      'unacknowledged_alert_count': 0,
+      'device': _catPayload('NORMAL', 0)['device'],
+    };
+
+    final mockHttp = MockClient((req) async {
+      if (req.url.path == '/api/v1/cats') {
+        return http.Response(
+          jsonEncode([_catPayload('NORMAL', 0), yuzuCat]),
+          200,
+        );
+      }
+      if (req.url.path == '/api/v1/cats/cat-mochi-01/summary') {
+        return http.Response(
+          jsonEncode(_summaryPayload(critical: false, waterMl: 0.0)),
+          200,
+        );
+      }
+      if (req.url.path == '/api/v1/cats/cat-mochi-01/alerts') {
+        return http.Response(
+          jsonEncode({'cat_id': 'cat-mochi-01', 'count': 0, 'alerts': []}),
+          200,
+        );
+      }
+      if (req.url.path == '/api/v1/cats/cat-mochi-01/events') {
+        return http.Response(
+          jsonEncode(
+              {'cat_id': 'cat-mochi-01', 'days': 30, 'count': 0, 'events': []}),
+          200,
+        );
+      }
+      if (req.url.path == '/api/v1/events/unassigned') {
+        return http.Response(
+          jsonEncode({
+            'count': hasUnassigned ? 1 : 0,
+            'events': hasUnassigned
+                ? [
+                    {
+                      'id': 99,
+                      'event_id': 'evt-ambiguous-1',
+                      'device_id': 'litter-box-001a',
+                      'household_id': 'hh-8842',
+                      'cat_id': null,
+                      'timestamp': '2026-12-02T09:15:00Z',
+                      'event_type': 'litter_visit',
+                      'duration_sec': 42,
+                      'delta_weight_g': 36.0,
+                      'cat_weight_g': 3790.0,
+                      'water_ml': null,
+                      'waste_type': 'pee',
+                      'identification_method': 'unassigned',
+                      'identification_confidence': 0.62,
+                    }
+                  ]
+                : [],
+          }),
+          200,
+        );
+      }
+      if (req.url.path == '/api/v1/events/evt-ambiguous-1/assign-cat' &&
+          req.method == 'POST') {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        assignedCatId = body['cat_id'] as String;
+        hasUnassigned = false;
+        return http.Response(
+          jsonEncode({
+            'id': 99,
+            'event_id': 'evt-ambiguous-1',
+            'device_id': 'litter-box-001a',
+            'household_id': 'hh-8842',
+            'cat_id': assignedCatId,
+            'timestamp': '2026-12-02T09:15:00Z',
+            'event_type': 'litter_visit',
+            'duration_sec': 42,
+            'delta_weight_g': 36.0,
+            'cat_weight_g': 3790.0,
+            'water_ml': null,
+            'waste_type': 'pee',
+            'identification_method': 'manual',
+            'identification_confidence': 1.0,
+          }),
+          200,
+        );
+      }
+      return http.Response('Not found', 404);
+    });
+
+    final controller = HealthController(
+      apiClient:
+          ApiClient(baseUrl: 'http://127.0.0.1:8000', httpClient: mockHttp),
+      persistPreferences: false,
+    );
+    await controller.initialize();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: HomeScreen(controller: controller),
+      ),
+    );
+    await pumpFrames(tester, 8);
+
+    expect(find.text('Who just used the litter box?'), findsOneWidget);
+    expect(find.textContaining('62% match'), findsOneWidget);
+
+    final yuzuChip = find.byKey(const ValueKey('assign_cat_chip_cat-yuzu-02'));
+    await tester.scrollUntilVisible(
+      yuzuChip,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(yuzuChip);
+    await pumpFrames(tester, 6);
+
+    expect(assignedCatId, 'cat-yuzu-02');
+    expect(find.text('Who just used the litter box?'), findsNothing);
+    expect(find.text('Confirmed visit for Yuzu ✓'), findsOneWidget);
   });
 }

@@ -242,10 +242,18 @@ class _VisitsBarChartCardState extends State<_VisitsBarChartCard> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final series = widget.summary.dailySeries;
+    final hasWasteBreakdown =
+        series.any((d) => d.peeCount > 0 || d.poopCount > 0);
     final baseline = widget.summary.baseline7d.meanDailyVisits;
     final maxVisits = series.fold<double>(
       baseline,
-      (m, d) => math.max(m, d.visitCount.toDouble()),
+      (m, d) => math.max(
+        m,
+        math.max(
+          d.visitCount.toDouble(),
+          (d.peeCount + d.poopCount).toDouble(),
+        ),
+      ),
     );
     final maxY = math.max(5.0, (maxVisits * 1.25).ceilToDouble());
     final labelStep = series.length <= 8 ? 1 : (series.length / 5).ceil();
@@ -279,7 +287,9 @@ class _VisitsBarChartCardState extends State<_VisitsBarChartCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        l10n.dailyLitterVisits,
+                        hasWasteBreakdown
+                            ? l10n.peeVsPoopTitle
+                            : l10n.dailyLitterVisits,
                         style: AppTheme.displayFont(fontSize: 16.5),
                       ),
                       Text(
@@ -306,14 +316,25 @@ class _VisitsBarChartCardState extends State<_VisitsBarChartCard> {
           Wrap(
             spacing: 14,
             runSpacing: 4,
-            children: [
-              _LegendDot(
-                color: AppColors.sage.withValues(alpha: 0.36),
-                label: l10n.typical,
-              ),
-              _LegendDot(color: AppColors.sage, label: l10n.today),
-              _LegendDot(color: AppColors.apricot, label: l10n.outlier),
-            ],
+            children: hasWasteBreakdown
+                ? [
+                    _LegendDot(
+                      color: AppColors.waterTeal,
+                      label: l10n.wastePee,
+                    ),
+                    _LegendDot(
+                      color: AppColors.amber,
+                      label: l10n.wastePoop,
+                    ),
+                  ]
+                : [
+                    _LegendDot(
+                      color: AppColors.sage.withValues(alpha: 0.36),
+                      label: l10n.typical,
+                    ),
+                    _LegendDot(color: AppColors.sage, label: l10n.today),
+                    _LegendDot(color: AppColors.apricot, label: l10n.outlier),
+                  ],
           ),
           const SizedBox(height: 14),
           SizedBox(
@@ -415,8 +436,12 @@ class _VisitsBarChartCardState extends State<_VisitsBarChartCard> {
                           getTooltipColor: (_) => AppColors.textPrimary,
                           getTooltipItem: (group, _, rod, _) {
                             final point = series[group.x];
+                            final tooltipText = hasWasteBreakdown &&
+                                    (point.peeCount > 0 || point.poopCount > 0)
+                                ? '${point.date}\n${l10n.wastePee}: ${point.peeCount} · ${l10n.wastePoop}: ${point.poopCount}'
+                                : '${point.date}\n${l10n.visitsTooltip(rod.toY.toInt())}';
                             return BarTooltipItem(
-                              '${point.date}\n${l10n.visitsTooltip(rod.toY.toInt())}',
+                              tooltipText,
                               const TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,
@@ -427,7 +452,58 @@ class _VisitsBarChartCardState extends State<_VisitsBarChartCard> {
                         ),
                       ),
                       barGroups: List.generate(series.length, (i) {
-                        final count = series[i].visitCount;
+                        final point = series[i];
+                        final rodWidth = series.length <= 10 ? 18.0 : 6.5;
+                        if (hasWasteBreakdown) {
+                          final pee = point.peeCount.toDouble();
+                          final poop = point.poopCount.toDouble();
+                          final stackedTotal = pee + poop;
+                          if (stackedTotal > 0) {
+                            return BarChartGroupData(
+                              x: i,
+                              barRods: [
+                                BarChartRodData(
+                                  toY: stackedTotal,
+                                  width: rodWidth,
+                                  color: AppColors.waterTeal,
+                                  rodStackItems: [
+                                    if (pee > 0)
+                                      BarChartRodStackItem(
+                                        0,
+                                        pee,
+                                        AppColors.waterTeal,
+                                      ),
+                                    if (poop > 0)
+                                      BarChartRodStackItem(
+                                        pee,
+                                        stackedTotal,
+                                        AppColors.amber,
+                                      ),
+                                  ],
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(6),
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
+                          return BarChartGroupData(
+                            x: i,
+                            barRods: [
+                              BarChartRodData(
+                                toY: point.visitCount.toDouble(),
+                                width: rodWidth,
+                                color: AppColors.textTertiary
+                                    .withValues(alpha: 0.35),
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(6),
+                                ),
+                              ),
+                            ],
+                          );
+                        }
+
+                        final count = point.visitCount;
                         final isToday = i == series.length - 1;
                         final isOutlier = baseline > 0 &&
                             (count >= baseline * 1.45 ||
@@ -444,7 +520,7 @@ class _VisitsBarChartCardState extends State<_VisitsBarChartCard> {
                           barRods: [
                             BarChartRodData(
                               toY: count.toDouble(),
-                              width: series.length <= 10 ? 18 : 6.5,
+                              width: rodWidth,
                               color: barColor,
                               borderRadius: const BorderRadius.vertical(
                                 top: Radius.circular(6),
@@ -491,9 +567,13 @@ class _HydrationLineChartCardState extends State<_HydrationLineChartCard> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final series = widget.summary.dailySeries;
+    final hasWaterData = series.any((p) => p.totalWaterMl > 0);
     double maxVal = 50;
     for (final p in series) {
-      maxVal = math.max(maxVal, math.max(p.totalWaterMl, p.totalOutputG));
+      maxVal = math.max(
+        maxVal,
+        hasWaterData ? math.max(p.totalWaterMl, p.totalOutputG) : p.totalOutputG,
+      );
     }
     final maxY = ((maxVal * 1.2) / 50).ceil() * 50.0;
     final yInterval = math.max(50.0, (maxY / 4).roundToDouble());
@@ -525,13 +605,19 @@ class _HydrationLineChartCardState extends State<_HydrationLineChartCard> {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    color: AppColors.waterTealSoft,
+                    color: hasWaterData
+                        ? AppColors.waterTealSoft
+                        : AppColors.sageSoft,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
-                    Icons.water_drop_rounded,
+                  child: Icon(
+                    hasWaterData
+                        ? Icons.water_drop_rounded
+                        : Icons.scale_rounded,
                     size: 18,
-                    color: AppColors.waterTealDark,
+                    color: hasWaterData
+                        ? AppColors.waterTealDark
+                        : AppColors.sageDark,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -540,23 +626,41 @@ class _HydrationLineChartCardState extends State<_HydrationLineChartCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        l10n.outputAndWaterIntake,
+                        hasWaterData
+                            ? l10n.outputAndWaterIntake
+                            : l10n.dailyOutputTitle,
                         style: AppTheme.displayFont(fontSize: 16.5),
                       ),
                       const SizedBox(height: 2),
                       Wrap(
-                        spacing: 14,
+                        spacing: 12,
                         runSpacing: 4,
-                        children: [
-                          _LegendDot(
-                            color: AppColors.waterTeal,
-                            label: l10n.waterMl,
-                          ),
-                          _LegendDot(
-                            color: AppColors.apricot,
-                            label: l10n.outputG,
-                          ),
-                        ],
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: hasWaterData
+                            ? [
+                                _LegendDot(
+                                  color: AppColors.waterTeal,
+                                  label: l10n.waterMl,
+                                ),
+                                _LegendDot(
+                                  color: AppColors.apricot,
+                                  label: l10n.outputG,
+                                ),
+                              ]
+                            : [
+                                _LegendDot(
+                                  color: AppColors.sage,
+                                  label: l10n.outputG,
+                                ),
+                                Text(
+                                  l10n.phase2WaterNote,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textTertiary,
+                                  ),
+                                ),
+                              ],
                       ),
                     ],
                   ),
@@ -669,7 +773,7 @@ class _HydrationLineChartCardState extends State<_HydrationLineChartCard> {
                                 0,
                                 math.min(series.length - 1, spot.x.round()),
                               );
-                              final isWater = spot.barIndex == 0;
+                              final isWater = hasWaterData && spot.barIndex == 0;
                               final rawVal = isWater
                                   ? series[idx].totalWaterMl
                                   : series[idx].totalOutputG;
@@ -690,33 +794,34 @@ class _HydrationLineChartCardState extends State<_HydrationLineChartCard> {
                         ),
                       ),
                       lineBarsData: [
-                        LineChartBarData(
-                          spots: waterSpots,
-                          isCurved: true,
-                          curveSmoothness: 0.38,
-                          preventCurveOverShooting: true,
-                          color: AppColors.waterTeal,
-                          barWidth: 2.6,
-                          dotData: FlDotData(show: series.length <= 10),
-                          belowBarData: BarAreaData(
-                            show: true,
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                AppColors.waterTeal.withValues(alpha: 0.16),
-                                AppColors.waterTeal.withValues(alpha: 0.0),
-                              ],
+                        if (hasWaterData)
+                          LineChartBarData(
+                            spots: waterSpots,
+                            isCurved: true,
+                            curveSmoothness: 0.38,
+                            preventCurveOverShooting: true,
+                            color: AppColors.waterTeal,
+                            barWidth: 2.6,
+                            dotData: FlDotData(show: series.length <= 10),
+                            belowBarData: BarAreaData(
+                              show: true,
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  AppColors.waterTeal.withValues(alpha: 0.16),
+                                  AppColors.waterTeal.withValues(alpha: 0.0),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
                         LineChartBarData(
                           spots: outputSpots,
                           isCurved: true,
                           curveSmoothness: 0.38,
                           preventCurveOverShooting: true,
-                          color: AppColors.apricot,
-                          barWidth: 2.1,
+                          color: hasWaterData ? AppColors.apricot : AppColors.sage,
+                          barWidth: hasWaterData ? 2.1 : 2.6,
                           dotData: FlDotData(show: series.length <= 10),
                           belowBarData: BarAreaData(
                             show: true,
@@ -724,8 +829,14 @@ class _HydrationLineChartCardState extends State<_HydrationLineChartCard> {
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: [
-                                AppColors.apricot.withValues(alpha: 0.12),
-                                AppColors.apricot.withValues(alpha: 0.0),
+                                (hasWaterData
+                                        ? AppColors.apricot
+                                        : AppColors.sage)
+                                    .withValues(alpha: 0.14),
+                                (hasWaterData
+                                        ? AppColors.apricot
+                                        : AppColors.sage)
+                                    .withValues(alpha: 0.0),
                               ],
                             ),
                           ),
@@ -1477,6 +1588,13 @@ class _ActivityRow extends StatelessWidget {
 
   final TelemetryEvent event;
 
+  (Color, Color) _wastePillColors(String? wasteType) => switch (wasteType) {
+        'poop' => (AppColors.amberSoft, AppColors.amberDark),
+        'both' => (AppColors.violetSoft, AppColors.violetDark),
+        'none' => (AppColors.subtle, AppColors.textSecondary),
+        _ => (AppColors.waterTealSoft, AppColors.waterTealDark),
+      };
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -1487,6 +1605,10 @@ class _ActivityRow extends StatelessWidget {
     final Color badgeFg;
     final String typeLabel;
     final String detailText;
+    String? wasteTag;
+    Color? wasteBg;
+    Color? wasteFg;
+    String? idTag;
 
     if (event.eventType == 'litter_visit') {
       icon = Icons.pets_rounded;
@@ -1500,6 +1622,13 @@ class _ActivityRow extends StatelessWidget {
           ? '${event.deltaWeightG!.toStringAsFixed(1)}${l10n.gramUnit}'
           : '—';
       detailText = '$dur · $out';
+      if (event.wasteType != null) {
+        wasteTag = l10n.wasteTypeLabel(event.wasteType);
+        final colors = _wastePillColors(event.wasteType);
+        wasteBg = colors.$1;
+        wasteFg = colors.$2;
+      }
+      idTag = l10n.idMethodLabel(event.identificationMethod);
     } else {
       icon = Icons.water_drop_rounded;
       badgeBg = AppColors.waterTealSoft;
@@ -1528,16 +1657,43 @@ class _ActivityRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  typeLabel,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      typeLabel,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    if (wasteTag != null && wasteBg != null && wasteFg != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: wasteBg,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          wasteTag,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: wasteFg,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+                const SizedBox(height: 2),
                 Text(
-                  timeStr,
+                  idTag != null ? '$timeStr · $idTag' : timeStr,
                   style: AppTheme.tabularStyle.copyWith(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -1547,6 +1703,7 @@ class _ActivityRow extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             detailText,
             style: AppTheme.tabularStyle.copyWith(

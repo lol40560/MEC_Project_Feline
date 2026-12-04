@@ -143,6 +143,8 @@ class CatItem extends CatProfile {
 class Baseline7d {
   const Baseline7d({
     required this.meanDailyVisits,
+    this.meanDailyPee = 0.0,
+    this.meanDailyPoop = 0.0,
     this.avgDurationSec,
     required this.meanDailyOutputG,
     required this.meanDailyWaterMl,
@@ -150,6 +152,8 @@ class Baseline7d {
   });
 
   final double meanDailyVisits;
+  final double meanDailyPee;
+  final double meanDailyPoop;
   final double? avgDurationSec;
   final double meanDailyOutputG;
   final double meanDailyWaterMl;
@@ -158,6 +162,8 @@ class Baseline7d {
   factory Baseline7d.fromJson(Map<String, dynamic> json) {
     return Baseline7d(
       meanDailyVisits: (json['mean_daily_visits'] as num?)?.toDouble() ?? 0.0,
+      meanDailyPee: (json['mean_daily_pee'] as num?)?.toDouble() ?? 0.0,
+      meanDailyPoop: (json['mean_daily_poop'] as num?)?.toDouble() ?? 0.0,
       avgDurationSec: (json['avg_duration_sec'] as num?)?.toDouble(),
       meanDailyOutputG:
           (json['mean_daily_output_g'] as num?)?.toDouble() ?? 0.0,
@@ -172,6 +178,8 @@ class DailyPoint {
   const DailyPoint({
     required this.date,
     required this.visitCount,
+    this.peeCount = 0,
+    this.poopCount = 0,
     this.avgDurationSec,
     required this.totalOutputG,
     required this.totalWaterMl,
@@ -180,6 +188,8 @@ class DailyPoint {
 
   final String date;
   final int visitCount;
+  final int peeCount;
+  final int poopCount;
   final double? avgDurationSec;
   final double totalOutputG;
   final double totalWaterMl;
@@ -189,6 +199,8 @@ class DailyPoint {
     return DailyPoint(
       date: json['date'] as String,
       visitCount: (json['visit_count'] as num?)?.toInt() ?? 0,
+      peeCount: (json['pee_count'] as num?)?.toInt() ?? 0,
+      poopCount: (json['poop_count'] as num?)?.toInt() ?? 0,
       avgDurationSec: (json['avg_duration_sec'] as num?)?.toDouble(),
       totalOutputG: (json['total_output_g'] as num?)?.toDouble() ?? 0.0,
       totalWaterMl: (json['total_water_ml'] as num?)?.toDouble() ?? 0.0,
@@ -248,15 +260,30 @@ class AlertItem {
 class Recent3dMetrics {
   const Recent3dMetrics({
     this.visits,
+    this.pee,
+    this.poop,
     this.durationSec,
     this.outputG,
     this.waterMl,
   });
 
   final double? visits;
+  final double? pee;
+  final double? poop;
   final double? durationSec;
   final double? outputG;
   final double? waterMl;
+
+  factory Recent3dMetrics.fromJson(Map<String, dynamic> json) {
+    return Recent3dMetrics(
+      visits: (json['mean_daily_visits'] as num?)?.toDouble(),
+      pee: (json['mean_daily_pee'] as num?)?.toDouble(),
+      poop: (json['mean_daily_poop'] as num?)?.toDouble(),
+      durationSec: (json['avg_duration_sec'] as num?)?.toDouble(),
+      outputG: (json['mean_daily_output_g'] as num?)?.toDouble(),
+      waterMl: (json['mean_daily_water_ml'] as num?)?.toDouble(),
+    );
+  }
 }
 
 class BoxFreshness {
@@ -325,6 +352,7 @@ class CatSummary {
     required this.boxFreshness,
     required this.hourlyActivity,
     required this.baseline7d,
+    this.recent3dFromApi,
     required this.dailySeries,
     required this.activeAlerts,
   });
@@ -336,6 +364,7 @@ class CatSummary {
   final BoxFreshness boxFreshness;
   final List<int> hourlyActivity;
   final Baseline7d baseline7d;
+  final Recent3dMetrics? recent3dFromApi;
   final List<DailyPoint> dailySeries;
   final List<AlertItem> activeAlerts;
 
@@ -375,6 +404,9 @@ class CatSummary {
   }
 
   Recent3dMetrics get recent3d {
+    if (recent3dFromApi != null) {
+      return recent3dFromApi!;
+    }
     if (dailySeries.isEmpty) {
       return const Recent3dMetrics();
     }
@@ -383,6 +415,8 @@ class CatSummary {
     final n = recent.length;
 
     final visits = recent.fold<int>(0, (sum, d) => sum + d.visitCount) / n;
+    final pee = recent.fold<int>(0, (sum, d) => sum + d.peeCount) / n;
+    final poop = recent.fold<int>(0, (sum, d) => sum + d.poopCount) / n;
     final output =
         recent.fold<double>(0.0, (sum, d) => sum + d.totalOutputG) / n;
     final water =
@@ -400,6 +434,8 @@ class CatSummary {
 
     return Recent3dMetrics(
       visits: visits,
+      pee: pee,
+      poop: poop,
       durationSec: duration,
       outputG: output,
       waterMl: water,
@@ -438,6 +474,9 @@ class CatSummary {
       hourlyActivity: normalizedHourly,
       baseline7d:
           Baseline7d.fromJson(json['baseline_7d'] as Map<String, dynamic>),
+      recent3dFromApi: json['recent_3d'] is Map<String, dynamic>
+          ? Recent3dMetrics.fromJson(json['recent_3d'] as Map<String, dynamic>)
+          : null,
       dailySeries: seriesJson
           .map((e) => DailyPoint.fromJson(e as Map<String, dynamic>))
           .toList(),
@@ -461,6 +500,9 @@ class TelemetryEvent {
     this.deltaWeightG,
     this.catWeightG,
     this.waterMl,
+    this.wasteType,
+    this.identificationMethod,
+    this.identificationConfidence,
   });
 
   final int id;
@@ -474,6 +516,9 @@ class TelemetryEvent {
   final double? deltaWeightG;
   final double? catWeightG;
   final double? waterMl;
+  final String? wasteType;
+  final String? identificationMethod;
+  final double? identificationConfidence;
 
   factory TelemetryEvent.fromJson(Map<String, dynamic> json) {
     return TelemetryEvent(
@@ -488,6 +533,10 @@ class TelemetryEvent {
       deltaWeightG: (json['delta_weight_g'] as num?)?.toDouble(),
       catWeightG: (json['cat_weight_g'] as num?)?.toDouble(),
       waterMl: (json['water_ml'] as num?)?.toDouble(),
+      wasteType: json['waste_type'] as String?,
+      identificationMethod: json['identification_method'] as String?,
+      identificationConfidence:
+          (json['identification_confidence'] as num?)?.toDouble(),
     );
   }
 }

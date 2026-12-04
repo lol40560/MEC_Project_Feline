@@ -1,19 +1,27 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, status
+from typing import Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import get_authenticated_device
 from app.database import get_db
-from app.models import Cat, Device
+from app.models import Cat, Device, TelemetryEvent
 from app.schemas import (
+    AssignCatIn,
     TelemetryAcceptedResponse,
     TelemetryDuplicateResponse,
     TelemetryEventIn,
+    TelemetryEventOut,
+    UnassignedEventsResponse,
 )
+from app.services.anomaly import evaluate_event_anomalies
 from app.services.ingestion import ingest_telemetry_record
+from app.services.notifications import dispatch_alert
 
 router = APIRouter(prefix="/api/v1/telemetry", tags=["telemetry"])
+events_router = APIRouter(prefix="/api/v1/events", tags=["events"])
 
 
 def _validation_error_response(errors: list[dict[str, str]]) -> JSONResponse:
@@ -93,3 +101,76 @@ def ingest_telemetry_event(
             anomaly_check=result.anomaly_check,
         ).model_dump(),
     )
+
+
+@events_router.get("/unassigned", response_model=UnassignedEventsResponse)
+def get_unassigned_events(
+    household_id: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+) -> UnassignedEventsResponse:
+    """Return recent unassigned litter visit events awaiting household confirmation."""
+    query = (
+        select(TelemetryEvent)
+        .where(
+            TelemetryEvent.event_type == "litter_visit",
+            TelemetryEvent.cat_id.is_(None),
+        )
+        .order_by(TelemetryEvent.timestamp.desc(), TelemetryEvent.id.desc())
+        .limit(10)
+    )
+    if household_id is not None:
+        query = query.where(TelemetryEvent.household_id == household_id)
+
+    events = list(db.scalars(query).all())
+    return UnassignedEventsResponse(
+        count=len(events),
+        events=[TelemetryEventOut.model_validate(ev) for ev in events],
+    )
+
+
+@events_router.post("/{event_id}/assign-cat", response_model=TelemetryEventOut)
+def assign_event_cat(
+    event_id: str,
+    payload: AssignCatIn,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> TelemetryEventOut:
+    """Assign an unassigned litter visit event to a household cat and re-evaluate anomalies."""
+    event = db.scalar(
+        select(TelemetryEvent).where(TelemetryEvent.event_id == event_id)
+    )
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{event_id}' not found",
+        )
+
+    cat = db.scalar(
+        select(Cat).where(
+            Cat.id == payload.cat_id,
+            Cat.household_id == event.household_id,
+        )
+    )
+    if cat is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Cat '{payload.cat_id}' not found in household '{event.household_id}'",
+        )
+
+    event.cat_id = cat.id
+    event.identification_method = "manual"
+    event.identification_confidence = 1.0
+    db.flush()
+
+    eval_result = evaluate_event_anomalies(db, event)
+    db.commit()
+    db.refresh(event)
+
+    for alert in eval_result.created_alerts:
+        dispatch_alert(
+            alert,
+            background_tasks=background_tasks,
+            send_webhook=True,
+        )
+
+    return TelemetryEventOut.model_validate(event)

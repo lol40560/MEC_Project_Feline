@@ -110,6 +110,11 @@ def simulate_live_event(
             "ammonia_voc_index": random.randint(115, 165),
             "humidity_pct": round(random.uniform(49.0, 61.0), 1),
         }
+        extra_meta = {
+            "waste_type": "pee",
+            "identification_method": "weight",
+            "identification_confidence": 0.94,
+        }
     else:
         metrics = {
             "duration_sec": random.randint(15, 35),
@@ -117,6 +122,7 @@ def simulate_live_event(
             "cat_weight_g": None,
             "water_ml": round(random.uniform(22.0, 45.0), 1),
         }
+        extra_meta = {}
 
     payload = TelemetryEventIn.model_validate(
         {
@@ -128,6 +134,83 @@ def simulate_live_event(
             "timestamp": now_utc.isoformat(timespec="seconds"),
             "event_type": event_type,
             "metrics": metrics,
+            "device_health": {
+                "battery_pct": 86,
+                "rssi_dbm": -59,
+                "firmware_version": "0.1.0",
+            },
+            **extra_meta,
+        }
+    )
+
+    result = ingest_telemetry_record(
+        db,
+        device,
+        payload,
+        background_tasks=background_tasks,
+        send_webhook=False,
+    )
+    persisted = db.scalar(
+        select(TelemetryEvent).where(TelemetryEvent.event_id == event_id)
+    )
+    assert persisted is not None
+
+    return DemoSimulateEventResponse(
+        status="accepted",
+        anomaly_check=result.anomaly_check,
+        event=TelemetryEventOut.model_validate(persisted),
+    )
+
+
+@router.post("/simulate-ambiguous-visit", response_model=DemoSimulateEventResponse)
+def simulate_ambiguous_visit(
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> DemoSimulateEventResponse:
+    """Create a live unassigned multi-cat litter visit (and ensure a 2nd cat exists) for 1-tap disambiguation."""
+    device = db.get(Device, DEFAULT_DEVICE_ID)
+    if device is None:
+        seed_database(db)
+        device = db.get(Device, DEFAULT_DEVICE_ID)
+    assert device is not None
+
+    household_cats = list(
+        db.scalars(select(Cat).where(Cat.household_id == DEFAULT_HOUSEHOLD_ID)).all()
+    )
+    if len(household_cats) < 2 and db.get(Cat, "cat-yuzu-02") is None:
+        yuzu = Cat(
+            id="cat-yuzu-02",
+            household_id=DEFAULT_HOUSEHOLD_ID,
+            name="Yuzu",
+            age_years=3.0,
+            breed="Domestic Shorthair",
+            baseline_weight_g=3200.0,
+            medical_notes="2nd household cat for multi-cat disambiguation demo.",
+        )
+        db.add(yuzu)
+        db.commit()
+
+    now_utc = datetime.now(timezone.utc)
+    event_id = f"evt-ambiguous-{uuid.uuid4().hex[:10]}"
+    payload = TelemetryEventIn.model_validate(
+        {
+            "schema_version": "1.0",
+            "device_id": DEFAULT_DEVICE_ID,
+            "household_id": DEFAULT_HOUSEHOLD_ID,
+            "cat_id": None,
+            "event_id": event_id,
+            "timestamp": now_utc.isoformat(timespec="seconds"),
+            "event_type": "litter_visit",
+            "waste_type": "pee",
+            "identification_method": "unassigned",
+            "identification_confidence": 0.62,
+            "metrics": {
+                "duration_sec": 42,
+                "delta_weight_g": 36.0,
+                "cat_weight_g": 3790.0,
+                "ammonia_voc_index": 128,
+                "humidity_pct": 53.5,
+            },
             "device_health": {
                 "battery_pct": 86,
                 "rssi_dbm": -59,

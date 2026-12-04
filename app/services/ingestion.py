@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import utcnow
 from app.models import Alert, Device, TelemetryEvent
-from app.schemas import TelemetryEventIn
+from app.schemas import TelemetryEventIn, classify_waste_type
 from app.services.anomaly import AnomalyCheck, evaluate_event_anomalies
 from app.services.notifications import dispatch_alert
 
@@ -44,6 +44,24 @@ def ingest_telemetry_record(
             created_alerts=[],
         )
 
+    waste_type: Optional[str] = None
+    if payload.event_type == "litter_visit":
+        waste_type = (
+            payload.waste_type
+            or payload.metrics.waste_type
+            or classify_waste_type(
+                payload.metrics.delta_weight_g,
+                payload.metrics.ammonia_voc_index,
+            )
+        )
+
+    identification_method = payload.identification_method or (
+        "weight" if payload.cat_id is not None else "unassigned"
+    )
+    identification_confidence = payload.identification_confidence
+    if identification_confidence is None and payload.cat_id is not None:
+        identification_confidence = 1.0 if identification_method == "manual" else 0.95
+
     event = TelemetryEvent(
         event_id=payload.event_id,
         device_id=payload.device_id,
@@ -57,6 +75,9 @@ def ingest_telemetry_record(
         water_ml=payload.metrics.water_ml,
         ammonia_voc_index=payload.metrics.ammonia_voc_index,
         humidity_pct=payload.metrics.humidity_pct,
+        waste_type=waste_type,
+        identification_method=identification_method,
+        identification_confidence=identification_confidence,
         raw_payload=payload.model_dump(mode="json"),
     )
     db.add(event)

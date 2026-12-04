@@ -1,11 +1,15 @@
 /**
- * FelineGuard / Mochi — ESP32 Smart Litter Box Sensor Firmware (Starter Pack)
+ * FelineGuard / Mochi — Phase 1 L-Shape Smart Litter Base Firmware (Starter Pack)
  *
- * Compatible with Arduino IDE & PlatformIO (ESP32 Arduino Core 2.x / 3.x).
- * Streams `litter_visit` and periodic `heartbeat` JSON events to:
+ * Compatible with Arduino IDE & PlatformIO (ESP32 / ESP32-S3-CAM Arduino Core 2.x / 3.x).
+ * Streams `litter_visit` (with optional `waste_type`, `identification_method`,
+ * `identification_confidence`) and periodic `heartbeat` JSON events to:
  *   POST <BACKEND_BASE_URL>/api/v1/telemetry/events
  *
  * Schema contract: app/schemas.py -> TelemetryEventIn (schema_version "1.0")
+ * Note: If `waste_type` is omitted, the backend auto-classifies pee/poop/both/none
+ * from `delta_weight_g` + `ammonia_voc_index`. Send `cat_id: null` and
+ * `identification_method: "unassigned"` when multi-cat confidence is low.
  *
  * Required Libraries (when USE_REAL_SENSORS == 1):
  *   - HX711 (bogde/HX711)
@@ -319,7 +323,7 @@ bool sendLitterVisitEvent(const PendingVisit& v) {
   int batt = constrain(readBatteryPct(), 0, 100);
   int rssi = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : -99;
 
-  char jsonBuf[640];
+  char jsonBuf[768];
   snprintf(
     jsonBuf, sizeof(jsonBuf),
     "{"
@@ -330,6 +334,9 @@ bool sendLitterVisitEvent(const PendingVisit& v) {
       "\"event_id\":\"%s\","
       "\"timestamp\":\"%s\","
       "\"event_type\":\"litter_visit\","
+      "\"waste_type\":\"%s\","
+      "\"identification_method\":\"weight\","
+      "\"identification_confidence\":0.95,"
       "\"metrics\":{"
         "\"duration_sec\":%d,"
         "\"delta_weight_g\":%.1f,"
@@ -345,6 +352,7 @@ bool sendLitterVisitEvent(const PendingVisit& v) {
     "}",
     DEVICE_ID, HOUSEHOLD_ID, DEFAULT_CAT_ID,
     v.eventId.c_str(), v.timestampIso.c_str(),
+    (v.deltaWeightG < 5.0f) ? "none" : ((v.vocIndex >= 200 && v.deltaWeightG >= 55.0f) ? "both" : ((v.vocIndex >= 200) ? "poop" : "pee")),
     v.durationSec, v.deltaWeightG, v.catWeightG, v.vocIndex, v.humidityPct,
     batt, rssi, FIRMWARE_VERSION
   );

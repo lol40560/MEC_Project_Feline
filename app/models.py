@@ -148,6 +148,9 @@ class TelemetryEvent(Base):
     water_ml: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     ammonia_voc_index: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     humidity_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    waste_type: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    identification_method: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    identification_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 

@@ -70,6 +70,7 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(telemetry.router)
+    application.include_router(telemetry.events_router)
     application.include_router(cats.router)
     application.include_router(alerts.router)
     application.include_router(demo.router)
